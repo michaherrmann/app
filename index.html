@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dein Alpiner Concierge</title>
+    <link rel="icon" href="https://placehold.co/16x16/006400/FFFFFF?text=T" type="image/x-icon">
+    <!-- Tailwind CSS CDN für schnelles, mobiles Design -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .container {
+            max-width: 600px;
+        }
+        .bg-card {
+            background-color: #ffffff;
+        }
+        .btn-primary {
+            background-color: #006400; /* Dunkelgrün, passend zur Natur */
+            color: white;
+            transition: all 0.2s ease-in-out;
+        }
+        .btn-primary:hover {
+            background-color: #004d00;
+        }
+        .btn-secondary {
+            background-color: #f1f5f9;
+            color: #1f2937;
+            border: 1px solid #e2e8f0;
+            transition: all 0.2s ease-in-out;
+        }
+        .btn-secondary:hover {
+            background-color: #e2e8f0;
+        }
+        .icon {
+            filter: invert(1);
+        }
+        .modal {
+            background-color: rgba(0, 0, 0, 0.6);
+        }
+    </style>
+</head>
+<body class="p-4 flex flex-col items-center min-h-screen">
+
+    <!-- Firebase Imports -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Globale Variablen für Firebase (wird von der Canvas-Umgebung bereitgestellt)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        // Firestore-Initialisierung
+        let app, db, auth;
+        let userId = null;
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            document.getElementById('loader').style.display = 'block';
+            console.log("Initializing Firebase...");
+            try {
+                if (Object.keys(firebaseConfig).length === 0) {
+                    console.error("Firebase config is empty. Cannot initialize.");
+                    document.getElementById('loader').style.display = 'none';
+                    document.getElementById('main-content').style.display = 'block';
+                    return;
+                }
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        document.getElementById('user-id-display').innerText = `Deine Nutzer-ID: ${userId}`;
+                        console.log("User signed in:", userId);
+                        // Startet die App-Logik nach der Anmeldung
+                        window.startApp();
+                    } else {
+                        console.log("No user is signed in.");
+                        userId = null;
+                    }
+                });
+
+            } catch (e) {
+                console.error("Firebase initialization failed:", e);
+                document.getElementById('loader').style.display = 'none';
+                document.getElementById('main-content').style.display = 'block';
+            }
+        });
+
+        // Exportiere wichtige Funktionen und Variablen, damit sie im restlichen Skript verfügbar sind
+        window.db = getFirestore;
+        window.doc = doc;
+        window.setDoc = setDoc;
+        window.collection = collection;
+        window.onSnapshot = onSnapshot;
+        window.addDoc = addDoc;
+        window.deleteDoc = deleteDoc;
+        window.query = query;
+        window.where = where;
+        window.getDocs = getDocs;
+        window.getAuth = getAuth;
+        window.appId = appId;
+    </script>
+
+    <!-- UI -->
+    <div id="app" class="bg-white p-6 rounded-3xl shadow-lg mt-6 w-full max-w-sm border-2 border-gray-100">
+        <div id="loader" class="text-center py-10" style="display: none;">
+            <div class="animate-spin rounded-full h-12 w-12 border-4 border-t-4 border-green-500 border-gray-200 mx-auto"></div>
+            <p class="mt-4 text-gray-600">App wird geladen...</p>
+        </div>
+
+        <!-- Haupt-Layout -->
+        <div id="main-content" style="display: none;">
+            <header class="text-center mb-6">
+                <img src="https://placehold.co/100x100/006400/FFFFFF?text=App" alt="App-Logo" class="mx-auto mb-4 rounded-full">
+                <h1 class="text-2xl font-bold text-gray-800">Dein alpiner Concierge</h1>
+                <p id="user-id-display" class="mt-2 text-xs text-gray-500 truncate"></p>
+            </header>
+
+            <!-- Navigationsbereich -->
+            <div class="grid grid-cols-2 gap-4 mb-6">
+                <button onclick="showPage('planer')" class="btn-primary rounded-xl p-4 shadow-md flex flex-col items-center">
+                    <img src="https://api.iconify.design/material-symbols:edit-calendar.svg?color=%23ffffff" alt="Planer Icon" class="h-8 w-8 icon mb-2">
+                    <span class="text-sm font-semibold">Planer</span>
+                </button>
+                <button onclick="showPage('wallet')" class="btn-primary rounded-xl p-4 shadow-md flex flex-col items-center">
+                    <img src="https://api.iconify.design/material-symbols:wallet.svg?color=%23ffffff" alt="Wallet Icon" class="h-8 w-8 icon mb-2">
+                    <span class="text-sm font-semibold">Wallet</span>
+                </button>
+                <button onclick="showPage('live-radar')" class="btn-primary rounded-xl p-4 shadow-md flex flex-col items-center">
+                    <img src="https://api.iconify.design/material-symbols:radar.svg?color=%23ffffff" alt="Radar Icon" class="h-8 w-8 icon mb-2">
+                    <span class="text-sm font-semibold">Live Radar</span>
+                </button>
+                <button onclick="showPage('settings')" class="btn-primary rounded-xl p-4 shadow-md flex flex-col items-center">
+                    <img src="https://api.iconify.design/material-symbols:settings.svg?color=%23ffffff" alt="Einstellungen Icon" class="h-8 w-8 icon mb-2">
+                    <span class="text-sm font-semibold">Einstellungen</span>
+                </button>
+            </div>
+
+            <!-- Hauptinhaltsbereich -->
+            <div id="page-content" class="bg-gray-50 p-4 rounded-xl shadow-inner">
+                <div id="page-planer" class="page active">
+                    <h2 class="text-xl font-bold mb-4 text-gray-800">Dein Tagesplaner</h2>
+                    <p class="text-sm text-gray-600 mb-4">Erstelle deinen personalisierten Tagesplan basierend auf deinen Präferenzen und dem Wetter.</p>
+                    <div id="plan-input" class="space-y-4">
+                        <input type="text" id="plan-name" placeholder="Name des Plans (z.B. 'Wandern mit Familie')" class="w-full p-3 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-green-500">
+                        <select id="plan-type" class="w-full p-3 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-green-500">
+                            <option value="">Wähle ein Thema</option>
+                            <option value="familie">Familie</option>
+                            <option value="outdoor">Outdoor-Profi</option>
+                            <option value="kultur">Kultur & Genuss</option>
+                        </select>
+                        <input type="date" id="plan-date" class="w-full p-3 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-green-500">
+                        <button onclick="savePlan()" class="w-full btn-primary py-3 rounded-xl font-semibold shadow-md">Plan erstellen & speichern</button>
+                    </div>
+                    <div id="plan-list" class="mt-6 space-y-4">
+                        <h3 class="text-lg font-bold text-gray-700">Deine gespeicherten Pläne</h3>
+                        <div id="plans-container" class="space-y-3">
+                            <!-- Pläne werden hier dynamisch eingefügt -->
+                        </div>
+                    </div>
+                </div>
+
+                <div id="page-wallet" class="page" style="display: none;">
+                    <h2 class="text-xl font-bold mb-4 text-gray-800">Deine Wallet</h2>
+                    <p class="text-sm text-gray-600 mb-4">Hier findest du deine Tickets, Pässe und Reservierungen.</p>
+                    <div id="ticket-list" class="space-y-4">
+                        <!-- Tickets werden hier dynamisch eingefügt -->
+                        <div class="bg-gray-100 p-4 rounded-lg flex items-center justify-between">
+                            <div>
+                                <h4 class="font-semibold text-gray-800">Bergbahn-Ticket</h4>
+                                <p class="text-sm text-gray-500">Gültig bis: 15.09.2025</p>
+                            </div>
+                            <img src="https://placehold.co/60x60/3498db/FFFFFF?text=QR" alt="QR Code" class="rounded">
+                        </div>
+                        <div class="bg-gray-100 p-4 rounded-lg flex items-center justify-between">
+                            <div>
+                                <h4 class="font-semibold text-gray-800">Parkplatz-Ticket</h4>
+                                <p class="text-sm text-gray-500">Gültig bis: 15:00 Uhr</p>
+                            </div>
+                            <img src="https://placehold.co/60x60/2ecc71/FFFFFF?text=QR" alt="QR Code" class="rounded">
+                        </div>
+                    </div>
+                </div>
+
+                <div id="page-live-radar" class="page" style="display: none;">
+                    <h2 class="text-xl font-bold mb-4 text-gray-800">Tirol Live-Radar</h2>
+                    <p class="text-sm text-gray-600 mb-4">Echtzeit-Informationen zu Wetter, Liften und Parkplätzen.</p>
+                    <div class="space-y-4">
+                        <div class="bg-gray-100 p-4 rounded-lg">
+                            <h4 class="font-semibold text-gray-800 flex items-center"><img src="https://api.iconify.design/material-symbols:wb-sunny.svg?color=%23f9a825" alt="Wetter Icon" class="h-5 w-5 mr-2">Wetter</h4>
+                            <p class="text-sm text-gray-500 mt-2">Sonnig, 22°C - perfekt für eine Wanderung!</p>
+                        </div>
+                        <div class="bg-gray-100 p-4 rounded-lg">
+                            <h4 class="font-semibold text-gray-800 flex items-center"><img src="https://api.iconify.design/material-symbols:chairlift.svg?color=%23e74c3c" alt="Lift Icon" class="h-5 w-5 mr-2">Liftstatus</h4>
+                            <p class="text-sm text-gray-500 mt-2">Alle Lifte sind geöffnet, leichte Wartezeit am Gletscherlift.</p>
+                        </div>
+                        <div class="bg-gray-100 p-4 rounded-lg">
+                            <h4 class="font-semibold text-gray-800 flex items-center"><img src="https://api.iconify.design/material-symbols:local-parking.svg?color=%233498db" alt="Parkplatz Icon" class="h-5 w-5 mr-2">Parkplätze</h4>
+                            <p class="text-sm text-gray-500 mt-2">Parkplatz A: 20 Plätze frei, Parkplatz B: voll.</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="page-settings" class="page" style="display: none;">
+                    <h2 class="text-xl font-bold mb-4 text-gray-800">Einstellungen</h2>
+                    <p class="text-sm text-gray-600 mb-4">Passe die App an deine Bedürfnisse an.</p>
+                    <div class="bg-gray-100 p-4 rounded-lg">
+                        <div class="flex items-center justify-between">
+                            <span class="font-semibold text-gray-800">Senior-Modus</span>
+                            <label class="relative inline-flex items-center cursor-pointer">
+                                <input type="checkbox" id="senior-mode-toggle" class="sr-only peer">
+                                <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-green-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-600"></div>
+                            </label>
+                        </div>
+                        <p class="text-xs text-gray-500 mt-1">Aktiviert größere Schrift und einfachere Navigation.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modales Fenster für Erfolgs- und Fehlermeldungen -->
+        <div id="message-modal" class="modal fixed inset-0 flex items-center justify-center p-4" style="display: none;">
+            <div class="bg-white p-6 rounded-xl shadow-lg w-full max-w-xs text-center border-2 border-green-500">
+                <p id="modal-text" class="text-gray-800 font-semibold mb-4"></p>
+                <button onclick="closeModal()" class="btn-primary py-2 px-4 rounded-lg">OK</button>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        document.addEventListener('DOMContentLoaded', async () => {
+            document.getElementById('loader').style.display = 'block';
+            console.log("Initializing Firebase...");
+            try {
+                if (Object.keys(firebaseConfig).length === 0) {
+                    console.error("Firebase config is empty. Cannot initialize.");
+                    document.getElementById('loader').style.display = 'none';
+                    document.getElementById('main-content').style.display = 'block';
+                    return;
+                }
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        document.getElementById('user-id-display').innerText = `Deine Nutzer-ID: ${userId}`;
+                        console.log("User signed in:", userId);
+                        // Startet die App-Logik nach der Anmeldung
+                        window.startApp();
+                    } else {
+                        console.log("No user is signed in.");
+                        userId = null;
+                    }
+                });
+
+            } catch (e) {
+                console.error("Firebase initialization failed:", e);
+                document.getElementById('loader').style.display = 'none';
+                document.getElementById('main-content').style.display = 'block';
+            }
+        });
+
+        const pages = ['planer', 'wallet', 'live-radar', 'settings'];
+        const collectionName = 'plans';
+        let planUnsubscribe = null;
+
+        function showPage(pageId) {
+            pages.forEach(page => {
+                document.getElementById(`page-${page}`).style.display = 'none';
+            });
+            document.getElementById(`page-${pageId}`).style.display = 'block';
+            
+            if (pageId === 'planer') {
+                loadPlans();
+            } else {
+                if (planUnsubscribe) {
+                    planUnsubscribe();
+                    planUnsubscribe = null;
+                }
+            }
+        }
+
+        async function savePlan() {
+            const planName = document.getElementById('plan-name').value;
+            const planType = document.getElementById('plan-type').value;
+            const planDate = document.getElementById('plan-date').value;
+
+            if (!planName || !planType || !planDate) {
+                showMessage("Bitte fülle alle Felder aus.", false);
+                return;
+            }
+
+            try {
+                const plansCollection = window.collection(window.db(window.app), `artifacts/${window.appId}/users/${window.getAuth().currentUser.uid}/${collectionName}`);
+                await window.addDoc(plansCollection, {
+                    name: planName,
+                    type: planType,
+                    date: planDate,
+                    createdAt: new Date()
+                });
+                showMessage("Plan erfolgreich gespeichert!", true);
+                document.getElementById('plan-name').value = '';
+                document.getElementById('plan-type').value = '';
+                document.getElementById('plan-date').value = '';
+
+            } catch (e) {
+                showMessage("Fehler beim Speichern des Plans: " + e.message, false);
+                console.error("Error adding document: ", e);
+            }
+        }
+        
+        function loadPlans() {
+            if (!window.getAuth().currentUser) return;
+            const plansCollection = window.collection(window.db(window.app), `artifacts/${window.appId}/users/${window.getAuth().currentUser.uid}/${collectionName}`);
+            const q = window.query(plansCollection);
+
+            // Stellt sicher, dass nur ein Listener aktiv ist
+            if (planUnsubscribe) {
+                planUnsubscribe();
+            }
+
+            planUnsubscribe = window.onSnapshot(q, (snapshot) => {
+                const plansContainer = document.getElementById('plans-container');
+                plansContainer.innerHTML = '';
+                snapshot.forEach((doc) => {
+                    const planData = doc.data();
+                    const planItem = document.createElement('div');
+                    planItem.className = 'flex items-center justify-between p-3 bg-white rounded-lg shadow-sm border border-gray-200';
+                    planItem.innerHTML = `
+                        <div>
+                            <p class="font-semibold text-gray-800">${planData.name}</p>
+                            <p class="text-sm text-gray-600">${planData.date} | ${getPlanTypeLabel(planData.type)}</p>
+                        </div>
+                        <button onclick="deletePlan('${doc.id}')" class="text-red-500 hover:text-red-700">
+                            <img src="https://api.iconify.design/material-symbols:delete-forever.svg?color=%23dc2626" alt="Löschen" class="h-6 w-6">
+                        </button>
+                    `;
+                    plansContainer.appendChild(planItem);
+                });
+            });
+        }
+        
+        async function deletePlan(docId) {
+            try {
+                const planRef = window.doc(window.db(window.app), `artifacts/${window.appId}/users/${window.getAuth().currentUser.uid}/${collectionName}`, docId);
+                await window.deleteDoc(planRef);
+                showMessage("Plan erfolgreich gelöscht.", true);
+            } catch (e) {
+                showMessage("Fehler beim Löschen des Plans: " + e.message, false);
+                console.error("Error removing document: ", e);
+            }
+        }
+
+        function getPlanTypeLabel(type) {
+            switch(type) {
+                case 'familie': return 'Familie';
+                case 'outdoor': return 'Outdoor-Profi';
+                case 'kultur': return 'Kultur & Genuss';
+                default: return 'Unbekannt';
+            }
+        }
+
+        function showMessage(text, isSuccess) {
+            const modal = document.getElementById('message-modal');
+            const modalText = document.getElementById('modal-text');
+            const modalBox = modal.querySelector('div');
+            
+            modalText.innerText = text;
+            modalBox.classList.remove('border-green-500', 'border-red-500');
+            modalBox.classList.add(isSuccess ? 'border-green-500' : 'border-red-500');
+            
+            modal.style.display = 'flex';
+        }
+
+        function closeModal() {
+            document.getElementById('message-modal').style.display = 'none';
+        }
+        
+        function toggleSeniorMode() {
+            document.body.classList.toggle('senior-mode');
+            const isSeniorMode = document.body.classList.contains('senior-mode');
+            const newFontSize = isSeniorMode ? '1.2rem' : '1rem';
+            document.body.style.fontSize = newFontSize;
+        }
+
+        window.startApp = () => {
+            document.getElementById('loader').style.display = 'none';
+            document.getElementById('main-content').style.display = 'block';
+            document.getElementById('senior-mode-toggle').addEventListener('change', toggleSeniorMode);
+            showPage('planer');
+        };
+    </script>
+
+</body>
+</html>
